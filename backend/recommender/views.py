@@ -1,4 +1,5 @@
 import os
+import io
 import json
 from openai import OpenAI
 import base64
@@ -9,6 +10,7 @@ import time
 from bs4 import BeautifulSoup
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
+from django.core.files.uploadedfile import InMemoryUploadedFile
 from dotenv import load_dotenv
 
 # Load environment variables from .env
@@ -21,56 +23,171 @@ client = OpenAI(
 )
 FREEPIK_API_KEY = os.getenv("FREEPIK_API_KEY")
 
+# Temporary in-memory store for chat sessions
+chat_sessions = {}
 
 @csrf_exempt
-def recommend_image_api(request):
+def chat_recommend(request):
+    session_id = request.GET.get("session_id", "default")
+
     if request.method == "POST":
-        image_file = request.FILES.get("image")
-        query = request.POST.get("query", "").strip()
-        occasion = request.POST.get("occasion", "").strip()
-        theme = request.POST.get("theme", "").strip()
-        vibe = request.POST.get("vibe", "").strip()
+        user_message = request.POST.get("message", "").strip()
 
-        # If image provided, extract description
-        if image_file:
-            image_description = extract_clothing_description(image_file)
-            keywords = extract_keywords(image_description)
-            
-            if query:
-                # Merge user query + AI vision description
-                query = f"{query}, {keywords}"
+        # Get or create session
+        session = chat_sessions.get(session_id, {
+            "query": "",
+            "occasion": "",
+            "theme": "",
+            "vibe": "",
+            "skin_color": "",
+            "hair_color": "",
+            "hair_style": "",
+            "step": 0
+        })
+
+        step = session["step"]
+
+        if step == 0:
+            session["query"] = user_message or "[Image provided]"
+            session["step"] += 1
+            chat_sessions[session_id] = session
+            return JsonResponse({"reply": "Got it! What's the occasion for this outfit?"})
+
+        elif step == 1:
+            session["occasion"] = user_message
+            session["step"] += 1
+            chat_sessions[session_id] = session
+            return JsonResponse({"reply": "Nice! Do you have a theme in mind?"})
+
+        elif step == 2:
+            session["theme"] = user_message
+            session["step"] += 1
+            chat_sessions[session_id] = session
+            return JsonResponse({"reply": "Cool. What's the vibe you're going for?"})
+
+        elif step == 3:
+            session["vibe"] = user_message
+            session["step"] += 1
+            chat_sessions[session_id] = session
+            return JsonResponse({"reply": "Got it. What’s your skin color?"})
+
+        elif step == 4:
+            session["skin_color"] = user_message
+            session["step"] += 1
+            chat_sessions[session_id] = session
+            return JsonResponse({"reply": "Thanks. What’s your hair color?"})
+
+        elif step == 5:
+            session["hair_color"] = user_message
+            session["step"] += 1
+            chat_sessions[session_id] = session
+            return JsonResponse({"reply": "How would you describe your hair style or haircut?"})
+
+        elif step == 6:
+            session["hair_style"] = user_message
+            session["step"] += 1
+            chat_sessions[session_id] = session
+            return JsonResponse({"reply": "And finally, do you have any image to use as reference?"})
+        
+        elif step == 7:
+            user_answer = user_message.lower()
+
+            if user_answer in ["yes", "y", "yeah", "yep"]:
+                # User said yes but didn't upload image yet
+                image_file = request.FILES.get("image")
+                if image_file:
+                    # Got image, move to step 8 to process
+                    session["step"] += 1
+                    chat_sessions[session_id] = session
+
+                    image_description = extract_clothing_description(image_file)
+                    keywords = extract_keywords(image_description)
+                    query = f"{session['query']}, {keywords}"
+                else:
+                    # Waiting for image upload
+                    chat_sessions[session_id] = session
+                    return JsonResponse({"reply": "Please upload the image now."})
+
             else:
-                query = keywords
-        if not query:
-            return JsonResponse({"error": "No query or image provided."}, status=400)
+                # User said no
+                session["step"] += 1  # move to step 8
+                chat_sessions[session_id] = session
 
-        try:
-            # Call the same outfit logic used by recommend_api
-            ai_result = recommend_outfit(query, occasion, theme, vibe)
+        # No image case - just generate recommendation
+        query = session["query"]
 
-            response_data = {
-                "query": query,
-                "occasion": occasion,
-                "theme": theme,
-                "vibe": vibe,
-                **ai_result
-            }
+        
+        recommendation = recommend_outfit(
+            query=query,
+            occasion=session["occasion"],
+            theme=session["theme"],
+            vibe=session["vibe"],
+            skin_color=session["skin_color"],
+            hair_color=session["hair_color"],
+            hair_style=session["hair_style"]
+        )
 
-            return JsonResponse({"recommendations": [response_data]})
-        except Exception as e:
-            return JsonResponse({
-                "recommendations": [{
-                    "query": query,
-                    "occasion": occasion,
-                    "theme": theme,
-                    "vibe": vibe,
-                    "item": "",
-                    "pair_with": [],
-                    "colors": [],
-                    "image_examples": [],
-                    "error": str(e)
-                }]
-            }, status=500)
+        chat_sessions.pop(session_id, None)  # Reset
+
+        return JsonResponse({
+            "done": True,
+            "reply": "Here’s your personalized outfit recommendation!",
+            "recommendations": recommendation
+        })
+
+
+    return JsonResponse({"error": "Invalid request"}, status=400)
+
+
+# @csrf_exempt
+# def recommend_image_api(request):
+#     if request.method == "POST":
+#         image_file = request.FILES.get("image")
+#         query = request.POST.get("query", "").strip()
+#         occasion = request.POST.get("occasion", "").strip()
+#         theme = request.POST.get("theme", "").strip()
+#         vibe = request.POST.get("vibe", "").strip()
+
+#         # If image provided, extract description
+#         if image_file:
+#             image_description = extract_clothing_description(image_file)
+#             keywords = extract_keywords(image_description)
+            
+#             if query:
+#                 # Merge user query + AI vision description
+#                 query = f"{query}, {keywords}"
+#             else:
+#                 query = keywords
+#         if not query:
+#             return JsonResponse({"error": "No query or image provided."}, status=400)
+
+#         try:
+#             # Call the same outfit logic used by recommend_api
+#             ai_result = recommend_outfit(query, occasion, theme, vibe)
+
+#             response_data = {
+#                 "query": query,
+#                 "occasion": occasion,
+#                 "theme": theme,
+#                 "vibe": vibe,
+#                 **ai_result
+#             }
+
+#             return JsonResponse({"recommendations": [response_data]})
+#         except Exception as e:
+#             return JsonResponse({
+#                 "recommendations": [{
+#                     "query": query,
+#                     "occasion": occasion,
+#                     "theme": theme,
+#                     "vibe": vibe,
+#                     "item": "",
+#                     "pair_with": [],
+#                     "colors": [],
+#                     "image_examples": [],
+#                     "error": str(e)
+#                 }]
+#             }, status=500)
 
 
 # @csrf_exempt
@@ -225,46 +342,46 @@ def extract_clothing_description(image_file):
 
 
 
-@csrf_exempt
-def recommend_api(request):
-    if request.method == "GET":
-        query = request.GET.get("query", "")
-        occasion = request.GET.get("occasion", "")
-        theme = request.GET.get("theme", "")
-        vibe = request.GET.get("vibe", "")
+# @csrf_exempt
+# def recommend_api(request):
+#     if request.method == "GET":
+#         query = request.GET.get("query", "")
+#         occasion = request.GET.get("occasion", "")
+#         theme = request.GET.get("theme", "")
+#         vibe = request.GET.get("vibe", "")
 
-        if not query:
-            return JsonResponse({"error": "Query is required."}, status=400)
+#         if not query:
+#             return JsonResponse({"error": "Query is required."}, status=400)
 
-        try:
-            ai_result = recommend_outfit(query, occasion, theme, vibe)
+#         try:
+#             ai_result = recommend_outfit(query, occasion, theme, vibe)
 
-            # Merge user input with AI output
-            response_data = {
-                "query": query,
-                "occasion": occasion,
-                "theme": theme,
-                "vibe": vibe,
-                **ai_result  # merges the item, pair_with, colors, image_examples
-            }
+#             # Merge user input with AI output
+#             response_data = {
+#                 "query": query,
+#                 "occasion": occasion,
+#                 "theme": theme,
+#                 "vibe": vibe,
+#                 **ai_result  # merges the item, pair_with, colors, image_examples
+#             }
 
-            # Always return as a list of recommendations
-            return JsonResponse({"recommendations": [response_data]})
+#             # Always return as a list of recommendations
+#             return JsonResponse({"recommendations": [response_data]})
 
-        except Exception as e:
-            return JsonResponse({
-                "recommendations": [{
-                    "query": query,
-                    "occasion": occasion,
-                    "theme": theme,
-                    "vibe": vibe,
-                    "item": "",
-                    "pair_with": [],
-                    "colors": [],
-                    "image_examples": [],
-                    "error": str(e)
-                }]
-            }, status=500)
+#         except Exception as e:
+#             return JsonResponse({
+#                 "recommendations": [{
+#                     "query": query,
+#                     "occasion": occasion,
+#                     "theme": theme,
+#                     "vibe": vibe,
+#                     "item": "",
+#                     "pair_with": [],
+#                     "colors": [],
+#                     "image_examples": [],
+#                     "error": str(e)
+#                 }]
+#             }, status=500)
 
 
 
@@ -292,21 +409,97 @@ def get_pinterest_images(search_term, limit=5):
         "search_url": url
     }
 
-def recommend_outfit(query, occasion="", theme="", vibe=""):
+# def recommend_outfit(query, occasion="", theme="", vibe=""):
+#     """
+#     Calls OpenAI to get a fashion recommendation with real Pinterest images + Mystic-generated image.
+#     """
+#     # Step 1: Get AI recommendation
+#     prompt = (
+#         f"Suggest a fashionable outfit for '{query}'. "
+#         f"Occasion: {occasion or 'any'}, Theme: {theme or 'any'}, Vibe: {vibe or 'any'}. "
+#         "Return ONLY valid JSON with keys: item (string), pair_with (list), colors (list)."
+#     )
+#     chat_response = client.chat.completions.create(
+#         model="gpt-3.5-turbo",
+#         messages=[
+#             {"role": "system", "content": "You are a fashion assistant. Respond ONLY in valid JSON."},
+#             {"role": "user", "content": prompt}
+#         ],
+#         response_format={"type": "json_object"},
+#         temperature=0.7,
+#     )
+
+#     try:
+#         rec = json.loads(chat_response.choices[0].message.content.strip())
+#     except json.JSONDecodeError:
+#         rec = {"item": query, "pair_with": [], "colors": []}
+
+#     # Step 2: Ensure keys exist
+#     pair_with_list = rec.get("pair_with", [])
+#     colors_list = rec.get("colors", [])
+
+#     # Step 3: Build Pinterest search term from all data
+#     search_term_parts = [rec.get("item", query)] + pair_with_list + colors_list
+#     search_term = " ".join(search_term_parts)
+#     pinterest_data = get_pinterest_images(search_term)
+
+#     # Step 4: Set Pinterest results
+#     rec["image_examples"] = pinterest_data["images"]
+#     rec["pinterest_search_url"] = pinterest_data["search_url"]
+
+#     # Step 5: Create Mystic prompt from AI output
+#     mystic_prompt = (
+#         f"Main item: {rec.get('item', query)}. "
+#         f"Pair with: {', '.join(pair_with_list) if pair_with_list else 'none'}. "
+#         f"Colors: {', '.join(colors_list) if colors_list else 'any'}. "
+#         f"Occasion: {occasion or 'any'}. "
+#         f"Theme: {theme or 'any'}. "
+#         f"Vibe: {vibe or 'any'}. "
+#         "Photorealistic high-quality fashion photograph."
+#     )
+
+#     # Step 6: Add Mystic image
+#     mystic_image = generate_mystic_image_base64(mystic_prompt)
+#     if mystic_image:
+#         rec["image_examples"].append(mystic_image)
+
+#     return rec
+
+def recommend_outfit(query, occasion="", theme="", vibe="", skin_color="", hair_color="", hair_style=""):
     """
-    Calls OpenAI to get a fashion recommendation with real Pinterest images + Mystic-generated image.
+    Calls OpenAI to get a fashion recommendation with Pinterest images + Mystic-generated image.
+    Now includes personal appearance details in prompt.
     """
     # Step 1: Get AI recommendation
     prompt = (
-        f"Suggest a fashionable outfit for '{query}'. "
-        f"Occasion: {occasion or 'any'}, Theme: {theme or 'any'}, Vibe: {vibe or 'any'}. "
-        "Return ONLY valid JSON with keys: item (string), pair_with (list), colors (list)."
+        f"You are a fashion assistant. Respond ONLY in valid JSON with the keys: "
+        f"The given input is {query} (string), 'pair_with' (array of at least one item to pair with), "
+        f"'colors' (array of at least one color). "
+        f"A full-body portrait of a person dressed in a fashionable outfit suitable for {occasion or 'any occasion'}. "
+        f"The theme is {theme or 'neutral'}, with a {vibe or 'casual'} vibe. "
+        f"The person has {skin_color or 'unspecified skin tone'} skin, "
+        f"{hair_color or 'unspecified hair color'} hair styled in {hair_style or 'an unspecified hairstyle'}. "
+        f"The outfit colors should complement the person's skin tone and hair color."
     )
+
+    print("in here")
+
     chat_response = client.chat.completions.create(
         model="gpt-3.5-turbo",
-        messages=[
-            {"role": "system", "content": "You are a fashion assistant. Respond ONLY in valid JSON."},
-            {"role": "user", "content": prompt}
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a fashion assistant. Respond ONLY in valid JSON with these keys: "
+                    "'query' (string), 'pair_with' (array of at least one item to pair with), "
+                    "'colors' (array of at least one color). "
+                    "If unsure, guess appropriate values so they are never empty."
+                )
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
         ],
         response_format={"type": "json_object"},
         temperature=0.7,
@@ -321,30 +514,55 @@ def recommend_outfit(query, occasion="", theme="", vibe=""):
     pair_with_list = rec.get("pair_with", [])
     colors_list = rec.get("colors", [])
 
-    # Step 3: Build Pinterest search term from all data
-    search_term_parts = [rec.get("item", query)] + pair_with_list + colors_list
-    search_term = " ".join(search_term_parts)
+    # Step 3: Build Pinterest search term (including appearance)
+    search_term_parts = [
+        rec.get("item", query),
+        occasion,
+        theme,
+        vibe,
+        *pair_with_list,
+        *colors_list,
+        skin_color,
+        hair_color,
+        hair_style
+    ]
+    search_term = " ".join([part for part in search_term_parts if part])
     pinterest_data = get_pinterest_images(search_term)
 
     # Step 4: Set Pinterest results
     rec["image_examples"] = pinterest_data["images"]
     rec["pinterest_search_url"] = pinterest_data["search_url"]
 
-    # Step 5: Create Mystic prompt from AI output
+    # Step 5: Create Mystic prompt
+    # mystic_prompt = (
+    #     f"Main item: {rec.get('item', query)}. "
+    #     f"Pair with: {', '.join(pair_with_list) if pair_with_list else 'none'}. "
+    #     f"Colors: {', '.join(colors_list) if colors_list else 'any'}. "
+    #     f"Occasion: {occasion or 'any'}. "
+    #     f"Theme: {theme or 'any'}. "
+    #     f"Vibe: {vibe or 'any'}. "
+    #     f"Skin color: {skin_color or 'unspecified'}. "
+    #     f"Hair color: {hair_color or 'unspecified'}, Hair style: {hair_style or 'unspecified'}. "
+    #     "Photorealistic high-quality fashion photograph."
+    # )
     mystic_prompt = (
-        f"Main item: {rec.get('item', query)}. "
-        f"Pair with: {', '.join(pair_with_list) if pair_with_list else 'none'}. "
-        f"Colors: {', '.join(colors_list) if colors_list else 'any'}. "
-        f"Occasion: {occasion or 'any'}. "
-        f"Theme: {theme or 'any'}. "
-        f"Vibe: {vibe or 'any'}. "
-        "Photorealistic high-quality fashion photograph."
+        f"Full-body fashion photo of a person wearing {rec.get('item', query)}, "
+        f"paired with {', '.join(pair_with_list) or 'matching pieces'}, "
+        f"in {', '.join(colors_list) or 'any colors'}. "
+        f"Occasion: {occasion or 'any'}, Theme: {theme or 'any'}, Vibe: {vibe or 'any'}. "
+        f"Skin: {skin_color or 'unspecified'}, Hair: {hair_color or 'unspecified'} {hair_style or ''}. "
+        "Photorealistic."
     )
+
 
     # Step 6: Add Mystic image
     mystic_image = generate_mystic_image_base64(mystic_prompt)
     if mystic_image:
         rec["image_examples"].append(mystic_image)
+    # ✅ Guarantee required keys exist for frontend
+    rec["item"] = rec.get("item", query)
+    rec["pair_with"] = rec.get("pair_with", [])
+    rec["colors"] = rec.get("colors", [])
 
     return rec
 

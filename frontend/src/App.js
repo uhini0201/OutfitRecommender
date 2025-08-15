@@ -12,7 +12,7 @@ export default function App() {
   const sendMessage = async () => {
     if (!input && !image) return;
 
-    // Show user text or uploaded image immediately
+    // Display user's message or image immediately
     const newMessages = [...messages];
     if (input) {
       newMessages.push({ sender: "user", text: input });
@@ -38,17 +38,16 @@ export default function App() {
       if (res.data.done) {
         const rec = res.data.recommendations;
 
-        // Add outfit description
+        // Show outfit recommendation
         setMessages(prev => [
           ...prev,
-          { sender: "bot", text: "Here’s your outfit recommendation:" },
-          { sender: "bot", text: `Main item: ${rec.item}` },
+          { sender: "bot", text: res.data.reply },
+          { sender: "bot", text: `Main item: ${rec.item || "N/A"}` },
           { sender: "bot", text: `Pair with: ${(rec.pair_with || []).join(", ")}` },
           { sender: "bot", text: `Colors: ${(rec.colors || []).join(", ")}` }
-
         ]);
 
-        // Add Mystic-generated image
+        // Show generated image (if available)
         if (rec.image_examples && rec.image_examples.length > 0) {
           setMessages(prev => [
             ...prev,
@@ -56,7 +55,7 @@ export default function App() {
           ]);
         }
 
-        // Add Pinterest link
+        // Show Pinterest link (if available)
         if (rec.pinterest_search_url) {
           setMessages(prev => [
             ...prev,
@@ -67,8 +66,17 @@ export default function App() {
             }
           ]);
         }
+
+        // Ask follow-up if backend sends it
+        if (res.data.follow_up) {
+          setMessages(prev => [
+            ...prev,
+            { sender: "bot", text: res.data.follow_up }
+          ]);
+        }
+
       } else {
-        // Continue the conversation
+        // Normal conversation step
         setMessages(prev => [...prev, { sender: "bot", text: res.data.reply }]);
       }
     } catch (err) {
@@ -78,7 +86,7 @@ export default function App() {
       ]);
     }
 
-    // Reset text + file inputs
+    // Reset inputs
     setInput("");
     setImage(null);
     fileInputRef.current.value = null;

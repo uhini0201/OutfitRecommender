@@ -7,6 +7,7 @@ import urllib.parse
 import requests
 import re
 import time
+from difflib import get_close_matches
 from bs4 import BeautifulSoup
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -146,39 +147,88 @@ def chat_recommend(request):
                 "follow_up": "Do you want to change anything in this recommendation?"
             })
 
-        # === Ask if they want to change ===
-        elif step == 8:
+        elif step == 8:  # After first recommendation
             if user_message in ["yes", "y", "yeah", "yep"]:
-                session["step"] = 9
+                session["step"] = 9  # Ask what to change
                 chat_sessions[session_id] = session
                 return JsonResponse({"reply": "Sure! What would you like to change? (e.g., occasion, theme, colors, etc.)"})
             else:
-                # Reset for a new recommendation
-                chat_sessions[session_id] = {"step": 0}
+                session["step"] = 0
+                chat_sessions[session_id] = session
                 return JsonResponse({"reply": "Alright, let’s start fresh! What’s your main outfit piece?"})
 
-        # === Handle changes ===
         elif step == 9:
-            changes = user_message.split(",")
-            for change in changes:
-                change = change.strip()
-                if change.startswith("occasion:"):
-                    session["occasion"] = change.split(":", 1)[1].strip()
-                elif change.startswith("theme:"):
-                    session["theme"] = change.split(":", 1)[1].strip()
-                elif change.startswith("skin_color:"):
-                    session["skin_color"] = change.split(":", 1)[1].strip()
-                elif change.startswith("hair_color:"):
-                    session["hair_color"] = change.split(":", 1)[1].strip()
-                elif change.startswith("hair_style:"):
-                    session["hair_style"] = change.split(":", 1)[1].strip()
-                elif change.startswith("query:"):
-                    session["query"] = change.split(":", 1)[1].strip()
-                else:
-                    if "sneakers" in change.lower() or "full" in change.lower():
-                        session["pair_override"] = change.strip()
+            if user_message in ["yes", "y", "yeah", "yep"]:
+                return JsonResponse({"reply": "No problem! Tell me what you’d like to tweak (e.g., add black heels, change red to blue)."})
 
-            # Ensure query is not empty
+            keyword_map = {
+                "occasion": ["wedding", "party", "casual", "formal", "interview", "beach", "office", "summer", "winter"],
+                "theme": ["vintage", "sporty", "bohemian", "minimalist", "edgy", "chic", "glam", "streetwear", "preppy"],
+                "skin_color": ["fair", "light", "medium", "tan", "olive", "brown", "dark"],
+                "hair_color": ["blonde", "brunette", "black", "red", "grey", "auburn"],
+                "hair_style": ["curly", "straight", "wavy", "short", "long", "bob", "buzzcut", "braided"],
+                "pair_override": ["heels", "sandals", "boots", "flats", "shoes", "sneakers", "loafers", "pumps", "mules"],
+                "colors_list": ["black", "white", "red", "blue", "green", "yellow", "purple", "pink", "orange", "brown", "grey", "nude", "pastel", "emerald", "navy"]
+            }
+
+            tweaks = re.split(r",| and | with ", user_message, flags=re.IGNORECASE)
+
+            for tweak in tweaks:
+                tweak = tweak.strip()
+                if not tweak:
+                    continue
+
+                action = "add"
+                if "remove" in tweak.lower():
+                    action = "remove"
+                elif "change" in tweak.lower():
+                    action = "change"
+
+                field, matched_kw = detect_field_from_text(tweak, keyword_map)
+
+                if field:
+                    # Colors list handling
+                    if field == "colors_list":
+                        current_colors = set(session.get("colors_list", []))
+                        if isinstance(current_colors, str):
+                            current_colors = {current_colors}
+
+                        if action == "add":
+                            current_colors.add(matched_kw)
+                        elif action == "remove":
+                            current_colors.discard(matched_kw)
+                        elif action == "change":
+                            colors_in_text = [c for c in keyword_map["colors_list"] if c in tweak.lower()]
+                            if len(colors_in_text) == 2:
+                                old_color, new_color = colors_in_text
+                                if old_color in current_colors:
+                                    current_colors.discard(old_color)
+                                current_colors.add(new_color)
+
+                        session["colors_list"] = list(current_colors)
+
+                    # Footwear/accessories
+                    elif field == "pair_override":
+                        current_pair = session.get("pair_override", "")
+                        if action == "remove":
+                            session["pair_override"] = ""
+                        elif action == "change" or action == "add":
+                            session["pair_override"] = tweak
+
+                    # Other fields (occasion, theme, skin/hair)
+                    else:
+                        if action in ["add", "change"]:
+                            session[field] = tweak
+                        elif action == "remove":
+                            session[field] = ""
+
+                else:
+                    # Treat as query change
+                    if session.get("query"):
+                        session["query"] += f", {tweak}"
+                    else:
+                        session["query"] = tweak
+
             if not session.get("query"):
                 session["query"] = session.get("recommendation", {}).get("item", "")
 
@@ -189,10 +239,11 @@ def chat_recommend(request):
                 skin_color=session.get("skin_color", ""),
                 hair_color=session.get("hair_color", ""),
                 hair_style=session.get("hair_style", ""),
-                pair_override=session.get("pair_override", None)
+                pair_override=session.get("pair_override", None),
             )
 
             session["recommendation"] = recommendation
+            session["step"] = 10
             chat_sessions[session_id] = session
 
             return JsonResponse({
@@ -201,25 +252,30 @@ def chat_recommend(request):
                 "recommendations": recommendation,
                 "follow_up": "Do you want to tweak anything else?"
             })
-        elif step == 10:
-            user_reply = user_message.lower()
-            if user_reply in ["yes", "y"]:
-                # Directly proceed to tweak options (go back to step 9)
+
+        elif step == 10:  # After a tweak
+            if user_message in ["yes", "y", "yeah", "yep"]:
                 session["step"] = 9
-                reply = "Great! Tell me what you’d like to tweak (e.g., occasion: party)."
+                chat_sessions[session_id] = session
+                return JsonResponse({"reply": "Alright! What would you like to change this time?"})
             else:
-                # User said no; finish conversation
                 session["step"] = 0
-                reply = "Perfect! Your outfit recommendation is finalized."
-            
-            chat_sessions[session_id] = session
-            return JsonResponse({"done": True, "reply": reply})
+                chat_sessions[session_id] = session
+                return JsonResponse({"reply": "Perfect! Your outfit recommendation is finalized. Let's start fresh — what’s your main outfit piece?"})
+
 
 
 
     return JsonResponse({"error": "Invalid request"}, status=400)
 
-
+def detect_field_from_text(text, keyword_map):
+    """Return (field, matched_keyword) if a match is found in text."""
+    text_lower = text.lower()
+    for field, keywords in keyword_map.items():
+        for kw in keywords:
+            if kw in text_lower or get_close_matches(kw, text_lower.split(), n=1, cutoff=0.8):
+                return field, kw
+    return None, None
 
 def recommend_outfit(
     query,
@@ -318,6 +374,7 @@ def recommend_outfit(
         f"Skin tone: {skin_color or 'unspecified'}, Hair: {hair_color or 'unspecified'} {hair_style or ''}. "
         "High-resolution, photorealistic."
     )
+
 
     mystic_image = generate_mystic_image_base64(mystic_prompt)
     if mystic_image:

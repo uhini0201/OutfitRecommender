@@ -1,7 +1,5 @@
 from rest_framework import serializers
-from .models import OutfitInput
 
-class OutfitInputSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = OutfitInput
-        fields = '__all__'
+class ChatRequestSerializer(serializers.Serializer):
+    message = serializers.CharField(required=False, allow_blank=True)
+    image = serializers.ImageField(required=False)

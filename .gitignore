@@ -2,5 +2,6 @@
 /frontend/node_modules
 backend/.env
 backend/db.sqlite3
-backend/recommender/__pycache__/urls.cpython-311.pyc
-backend/recommender/__pycache__/views.cpython-311.pyc
+outfit_api/__pycache__/*
+backend/recommender/__pycache__/*
+backend/recommender/__pycache__/*

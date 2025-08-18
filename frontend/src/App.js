@@ -42,6 +42,7 @@ export default function App() {
         formData,
         { headers: { "Content-Type": "multipart/form-data" } }
       );
+      console.log("API response:", res);
 
       if (res.data.done) {
         const rec = res.data.recommendations;
@@ -68,6 +69,9 @@ export default function App() {
         if (res.data.follow_up) {
           setMessages(prev => [...prev, { sender: "bot", text: res.data.follow_up }]);
         }
+      } else if (res.data.ask) {
+        // 🟢 Show backend questions
+        setMessages(prev => [...prev, { sender: "bot", text: res.data.ask }]);
       } else {
         setMessages(prev => [...prev, { sender: "bot", text: res.data.reply }]);
       }
@@ -77,6 +81,7 @@ export default function App() {
         { sender: "bot", text: "⚠️ Oops, something went wrong!" }
       ]);
     }
+
 
     setInput("");
     setImage(null);

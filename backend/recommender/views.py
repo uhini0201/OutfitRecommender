@@ -11,6 +11,7 @@ from .services import chat, image, outfit
 def chat_recommend(request):
     serializer = ChatRequestSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
+    
 
     # Ensure session exists
     if not request.session.session_key:
@@ -18,12 +19,29 @@ def chat_recommend(request):
 
 
     user_message = serializer.validated_data.get("message", "")
+    user_lower = user_message.strip().lower()
     image_file = serializer.validated_data.get("image")
 
+    # If we just gave a recommendation, check user's reply
+    # if request.session.get("recommendation_given"):
+    #     user_lower = user_message.strip().lower()
+
+    #     if any(word in user_lower for word in ["no", "nope", "that's all", "thanks", "thank you", "nah"]):
+    #         goodbye = "Hope we could help you! 👋 How can I help you with your outfit today?"
+    #         request.session.flush()
+    #         request.session.create()
+    #         return Response({"reply": goodbye})
+
+    #     elif any(word in user_lower for word in ["yes", "sure", "ok", "yep", "yeah"]):
+    #         request.session["tweak_mode"] = True
+    #         return Response({"reply": "Sure! What tweaks would you like to make?"})
+
+
+    #     # If it's not a clear yes/no, just continue as normal
+    #     request.session.pop("recommendation_given", None)
+    
     # ---- Load conversation & details ----
     conversation = deepcopy(request.session.get("chat_history", []))
-    print("Session key:", request.session.session_key)
-    print("Conversation just before saving:", conversation)
     details = deepcopy(request.session.get("user_details")) if request.session.get("user_details") else {
         "query": None,
         "occasion": None,
@@ -36,6 +54,56 @@ def chat_recommend(request):
         "colors_list": []
     }
 
+    # Handle tweak mode safely
+    if request.session.get("tweak_mode") and request.session.get("last_recommendation"):
+        rec = request.session["last_recommendation"]
+
+        if any(word in user_lower for word in ["no", "done", "that's all", "thanks"]):
+            request.session["tweak_mode"] = False
+            request.session.flush()
+            request.session.create()
+            return Response({"reply": "Got it! Hope we could help you! 👋 How can I help you with your outfit today?"})
+        rec_for_gpt = {
+            "item": rec.get("item"),
+            "pair_with": rec.get("pair_with"),
+            "colors": rec.get("colors"),
+            "notes": rec.get("notes"),
+            "image_examples": rec.get("image_examples", []),  # list of URLs or image IDs
+            "pinterest_search_url": rec.get("pinterest_search_url")
+        }
+
+        
+        MAX_USER_MSG_LENGTH = 1000
+        user_msg_for_gpt = user_message[:MAX_USER_MSG_LENGTH]
+
+        # GPT-assisted tweak modification
+        tweak_prompt = f"""
+        You are a fashion stylist. The current outfit recommendation is:
+        {json.dumps(rec_for_gpt, indent=2)}
+
+        The user says: "{user_msg_for_gpt}"
+
+        Modify ONLY the fields needed (item, pair_with, colors, notes) to reflect the tweak request.
+        Keep all other parts unchanged unless explicitly instructed.
+        Return ONLY valid JSON in the same format as the input.
+        """
+        try:
+            ai_resp = chat.client.chat.completions.create(
+                model="gpt-3.5-turbo",
+                messages=[{"role": "system", "content": tweak_prompt}],
+                response_format={"type": "json_object"}
+            )
+            updated_rec = json.loads(ai_resp.choices[0].message.content)
+            request.session["last_recommendation"] = updated_rec
+            return Response({
+                "reply": "Here's your updated recommendation!",
+                "recommendation": updated_rec
+            })
+        except Exception as e:
+            print("Tweak GPT failed:", e)
+            return Response({"reply": "Sorry, I couldn’t apply that tweak. Could you try again?"})
+
+
     # ---- If image uploaded ----
     parsed_image = {}
     if image_file:
@@ -47,7 +115,6 @@ def chat_recommend(request):
                 details[k] = v
         conversation.append({"role": "user", "content": f"[Uploaded image: {desc}]"})
 
-    # ---- Add text input to conversation ----
     # ---- Add text input to conversation ----
     if user_message.strip():
         conversation.append({"role": "user", "content": user_message})
@@ -152,10 +219,15 @@ def chat_recommend(request):
 
     # reply_text += details_display
     rec = None  # ✅ define default
+    follow_up = None
+
     # ---- Check if we should recommend outfit ----
     required_fields = ["query", "occasion", "theme", "gender", "body_type", "skin_color", "hair_color", "hair_style"]
     if all(details.get(field) for field in required_fields) and details.get("colors_list"):
         rec = outfit.recommend_outfit(**details)
+        request.session["recommendation_given"] = True
+        request.session["last_recommendation"] = rec
+        request.session["tweak_mode"] = False
         reply_text += "\n\n**Here's your outfit recommendation:**\n"
         reply_text += f"**Main Item:** {rec['item']}\n"
         reply_text += f"**Pair With:** {', '.join(rec['pair_with'])}\n"
@@ -164,8 +236,8 @@ def chat_recommend(request):
 
         if rec.get("pinterest_search_url"):
             reply_text += f"[See more ideas on Pinterest]({rec['pinterest_search_url']})\n"
-        request.session.flush()
-    return Response({"reply": reply_text,"recommendation": rec})
+        follow_up = "Would you like any tweaks to this recommendation?"
+    return Response({"reply": reply_text,"recommendation": rec,"follow_up": follow_up})
 
 @api_view(["POST"])
 def reset_session(request):

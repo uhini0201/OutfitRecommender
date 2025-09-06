@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import ReactMarkdown from "react-markdown";
 import axios from "axios";
 import "./App.css"; // Keep for global styling like scrollbars
 
@@ -51,12 +52,8 @@ export default function App() {
         formData,
         { headers: { "Content-Type": "multipart/form-data" },withCredentials: true }
       );
-      console.log("API response:", res);
+      console.log("API response:", res.data.recommendation);
       const rec = res.data.recommendation; // singular, matches backend
-      const replyText = res.data.reply || "";
-
-      // Extract first line of reply (optional)
-      const firstLine = replyText.split("\n")[0] || replyText;
       
       if (rec) {
         setMessages(prev => [
@@ -64,7 +61,8 @@ export default function App() {
           { sender: "bot", text: "Here's your recommendation!! " },
           { sender: "bot", text: `✨ Main item: ${rec.item || "N/A"}` },
           { sender: "bot", text: `🤝 Pair with: ${(rec.pair_with || []).join(", ")}` },
-          { sender: "bot", text: `🎨 Colors: ${(rec.colors || []).join(", ")}` }
+          { sender: "bot", text: `🎨 Colors: ${(rec.colors || []).join(", ")}` },
+          { sender: "bot", text: `📝 Notes: ${rec.notes || ""}` }
         ]);
         if (rec.image_examples?.length > 0) {
           setMessages(prev => [...prev, { sender: "bot", image: rec.image_examples[0] }]);
@@ -80,6 +78,9 @@ export default function App() {
           ]);
         }
 
+      }
+      if(res.data.follow_up){
+        setMessages(prev => [...prev, { sender: "bot", text: res.data.follow_up }]);
       }
       else{
         // Always show bot reply
@@ -129,7 +130,24 @@ export default function App() {
                 borderBottomRightRadius: msg.sender === "user" ? "4px" : "12px"
               }}
             >
-              {msg.text && !msg.link && <div>{msg.text}</div>}
+              {msg.text && !msg.link && (
+              <ReactMarkdown
+                components={{
+                  strong: ({node, ...props}) => (
+                    <strong style={{ color: "#d32f2f" }} {...props} />
+                  ),
+                  h2: ({node, ...props}) => (
+                    <h2 style={{ marginTop: "10px", color: "#1976d2" }} {...props} />
+                  ),
+                  li: ({node, ...props}) => (
+                    <li style={{ marginBottom: "4px" }} {...props} />
+                  )
+                }}
+              >
+                {msg.text}
+              </ReactMarkdown>
+            )}
+
               {msg.image && (
                 <img
                   src={msg.image}

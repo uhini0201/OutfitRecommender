@@ -12,11 +12,18 @@ def chat_recommend(request):
     serializer = ChatRequestSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
 
+    # Ensure session exists
+    if not request.session.session_key:
+        request.session.create()
+
+
     user_message = serializer.validated_data.get("message", "")
     image_file = serializer.validated_data.get("image")
 
     # ---- Load conversation & details ----
     conversation = deepcopy(request.session.get("chat_history", []))
+    print("Session key:", request.session.session_key)
+    print("Conversation just before saving:", conversation)
     details = deepcopy(request.session.get("user_details")) if request.session.get("user_details") else {
         "query": None,
         "occasion": None,
@@ -67,7 +74,6 @@ def chat_recommend(request):
     )
 
     # ---- Extract structured details from GPT reply ----
-    # ---- Extract structured details from GPT reply ----
     reply_text = msg.content
     if "[JSON]" in reply_text and "[/JSON]" in reply_text:
         natural_reply = reply_text.split("[JSON]")[0].strip()
@@ -77,8 +83,16 @@ def chat_recommend(request):
 
             # Merge new details into existing ones without losing old values
             for k, v in new_details.items():
-                if v not in [None, "", [], "❓", "unknown", "null", "unspecified"] or not details.get(k):
-                    details[k] = v
+                if k == "query":
+                    # Keep the longest, most descriptive query
+                    if not details.get(k):
+                        details[k] = v
+                    elif v and len(v.strip()) > len(details[k].strip()):
+                        details[k] = v
+                else:
+                    # For all other fields, update only if value is meaningful and not empty
+                    if v not in [None, "", [], "❓", "unknown", "null", "unspecified"]:
+                        details[k] = v
 
             # ---- AI Backfill for missing fields ----
             missing_fields = [k for k, v in details.items() if not v]
@@ -98,7 +112,7 @@ def chat_recommend(request):
     """
                 try:
                     ai_resp = chat.client.chat.completions.create(
-                        model="gpt-4o-mini",
+                        model="gpt-3.5-turbo",
                         messages=[{"role": "system", "content": ai_fill_prompt}],
                         response_format={"type": "json_object"}  # ✅ Force valid JSON output
                     )
@@ -137,7 +151,7 @@ def chat_recommend(request):
     #     details_display += f"- **{k}**: {v if v else '❓'}\n"
 
     # reply_text += details_display
-
+    rec = None  # ✅ define default
     # ---- Check if we should recommend outfit ----
     required_fields = ["query", "occasion", "theme", "gender", "body_type", "skin_color", "hair_color", "hair_style"]
     if all(details.get(field) for field in required_fields) and details.get("colors_list"):
@@ -150,5 +164,11 @@ def chat_recommend(request):
 
         if rec.get("pinterest_search_url"):
             reply_text += f"[See more ideas on Pinterest]({rec['pinterest_search_url']})\n"
+        request.session.flush()
+    return Response({"reply": reply_text,"recommendation": rec})
 
-    return Response({"reply": reply_text})
+@api_view(["POST"])
+def reset_session(request):
+    request.session.flush()
+    return Response({"status": "session reset"})
+

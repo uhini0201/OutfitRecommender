@@ -22,6 +22,15 @@ export default function App() {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  useEffect(() => {
+    axios.post("http://127.0.0.1:8000/api/reset_session/", {}, { withCredentials: true })
+      .then(res => console.log("Session reset:", res.data))
+      .catch(err => console.error(err));
+  }, []);
+
+
+
+
   const sendMessage = async () => {
     if (!input && !image) return;
 
@@ -40,15 +49,19 @@ export default function App() {
       const res = await axios.post(
         "http://127.0.0.1:8000/api/chat_recommend/",
         formData,
-        { headers: { "Content-Type": "multipart/form-data" } }
+        { headers: { "Content-Type": "multipart/form-data" },withCredentials: true }
       );
       console.log("API response:", res);
+      const rec = res.data.recommendation; // singular, matches backend
+      const replyText = res.data.reply || "";
 
-      if (res.data.done) {
-        const rec = res.data.recommendations;
+      // Extract first line of reply (optional)
+      const firstLine = replyText.split("\n")[0] || replyText;
+      
+      if (rec) {
         setMessages(prev => [
           ...prev,
-          { sender: "bot", text: res.data.reply },
+          { sender: "bot", text: "Here's your recommendation!! " },
           { sender: "bot", text: `✨ Main item: ${rec.item || "N/A"}` },
           { sender: "bot", text: `🤝 Pair with: ${(rec.pair_with || []).join(", ")}` },
           { sender: "bot", text: `🎨 Colors: ${(rec.colors || []).join(", ")}` }
@@ -66,13 +79,10 @@ export default function App() {
             }
           ]);
         }
-        if (res.data.follow_up) {
-          setMessages(prev => [...prev, { sender: "bot", text: res.data.follow_up }]);
-        }
-      } else if (res.data.ask) {
-        // 🟢 Show backend questions
-        setMessages(prev => [...prev, { sender: "bot", text: res.data.ask }]);
-      } else {
+
+      }
+      else{
+        // Always show bot reply
         setMessages(prev => [...prev, { sender: "bot", text: res.data.reply }]);
       }
     } catch {

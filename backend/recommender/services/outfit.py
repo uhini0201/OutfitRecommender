@@ -3,6 +3,7 @@ from .pinterest import get_pinterest_images
 from .mystic import generate_mystic_image_base64
 from openai import OpenAI
 import os
+import re
 from dotenv import load_dotenv
 
 # Load environment variables from .env
@@ -64,6 +65,26 @@ def recommend_outfit(query, occasion="", theme="", gender="", body_type="", skin
         rec["pair_with"].append(pair_override)
 
     search_term = " ".join([rec["item"], occasion, theme, gender, body_type] + rec["pair_with"] + rec["colors"])
+    pinterest = get_pinterest_images(search_term)
+
+    rec["image_examples"] = pinterest["images"]
+    rec["pinterest_search_url"] = pinterest["search_url"]
+
+    mystic_prompt = f"Full-body fashion photo of {rec['item']} with {', '.join(rec['pair_with'])}, in {', '.join(rec['colors'])}."
+    mystic_img = generate_mystic_image_base64(mystic_prompt)
+    if mystic_img:
+        rec["image_examples"].append(mystic_img)
+
+    return rec
+
+def addedTweak_Recommend_Outfit(rec):
+    color_words = re.findall(r'\b(?:blue|nude|gold|black|white|red|green|pink|cream|beige|pastel)\b', rec["item"].lower() + " " + " ".join(rec["pair_with"]).lower())
+
+    search_parts = [rec["item"]] + rec["pair_with"] + list(set(color_words))
+    if rec.get("notes"):
+        search_parts.append(rec["notes"])
+
+    search_term = " ".join(search_parts)
     pinterest = get_pinterest_images(search_term)
 
     rec["image_examples"] = pinterest["images"]

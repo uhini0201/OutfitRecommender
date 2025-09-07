@@ -52,7 +52,7 @@ export default function App() {
         formData,
         { headers: { "Content-Type": "multipart/form-data" },withCredentials: true }
       );
-      console.log("API response:", res.data.recommendation);
+      console.log("API response:", res);
       const rec = res.data.recommendation; // singular, matches backend
       
       if (rec) {

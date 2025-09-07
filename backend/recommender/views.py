@@ -55,26 +55,27 @@ def chat_recommend(request):
     }
 
     # Handle tweak mode safely
-    if request.session.get("tweak_mode") and request.session.get("last_recommendation"):
-        rec = request.session["last_recommendation"]
-
+    if request.session.get("recommendation_given") and not request.session.get("tweak_mode"):
+        if any(word in user_lower for word in ["yes", "sure", "ok", "yep", "yeah"]):
+            request.session["tweak_mode"] = True
+            return Response({"reply": "Sure! What tweaks would you like to make?"})
         if any(word in user_lower for word in ["no", "done", "that's all", "thanks"]):
             request.session["tweak_mode"] = False
             request.session.flush()
             request.session.create()
             return Response({"reply": "Got it! Hope we could help you! 👋 How can I help you with your outfit today?"})
+    if request.session.get("tweak_mode") and request.session.get("last_recommendation"):
+        rec = request.session["last_recommendation"]
         rec_for_gpt = {
             "item": rec.get("item"),
             "pair_with": rec.get("pair_with"),
             "colors": rec.get("colors"),
-            "notes": rec.get("notes"),
-            "image_examples": rec.get("image_examples", []),  # list of URLs or image IDs
-            "pinterest_search_url": rec.get("pinterest_search_url")
+            "notes": rec.get("notes")
         }
-
-        
+     
         MAX_USER_MSG_LENGTH = 1000
         user_msg_for_gpt = user_message[:MAX_USER_MSG_LENGTH]
+
 
         # GPT-assisted tweak modification
         tweak_prompt = f"""
@@ -89,12 +90,20 @@ def chat_recommend(request):
         """
         try:
             ai_resp = chat.client.chat.completions.create(
-                model="gpt-3.5-turbo",
+                model="gpt-4-turbo",
                 messages=[{"role": "system", "content": tweak_prompt}],
                 response_format={"type": "json_object"}
             )
             updated_rec = json.loads(ai_resp.choices[0].message.content)
+            print(tweak_prompt)
+            print(updated_rec)
+
+            updated_rec=outfit.addedTweak_Recommend_Outfit(rec)
             request.session["last_recommendation"] = updated_rec
+            # updated_rec={
+            #     "image_examples": rec.get("image_examples", []),  # list of URLs or image IDs
+            #     "pinterest_search_url": rec.get("pinterest_search_url")
+            # }
             return Response({
                 "reply": "Here's your updated recommendation!",
                 "recommendation": updated_rec

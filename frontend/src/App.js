@@ -19,18 +19,30 @@ export default function App() {
   const [isInputFocus, setInputFocus] = useState(false);
   const [isChatHover, setChatHover] = useState(false);
 
+  const [basicIdea, setBasicIdea] = useState(null);
+  const [pendingRec, setPendingRec] = useState(null); // 👈 store hidden rec until user says yes
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
   useEffect(() => {
-    axios.post("http://127.0.0.1:8000/api/reset_session/", {}, { withCredentials: true })
+    axios
+      .post("http://127.0.0.1:8000/api/reset_session/", {}, { withCredentials: true })
       .then(res => console.log("Session reset:", res.data))
       .catch(err => console.error(err));
   }, []);
 
-
-
+  function BasicIdeaCard({ idea }) {
+    return (
+      <div style={styles.basicIdeaCard}>
+        <h3 style={{ margin: 0, color: "#1976d2" }}>💡 Basic Idea</h3>
+        <p style={{ marginTop: "6px", fontSize: "14px", lineHeight: "1.5" }}>
+          {idea}
+        </p>
+      </div>
+    );
+  }
 
   const sendMessage = async () => {
     if (!input && !image) return;
@@ -50,41 +62,22 @@ export default function App() {
       const res = await axios.post(
         "http://127.0.0.1:8000/api/chat_recommend/",
         formData,
-        { headers: { "Content-Type": "multipart/form-data" },withCredentials: true }
+        { headers: { "Content-Type": "multipart/form-data" }, withCredentials: true }
       );
-      console.log("API response:", res);
-      const rec = res.data.recommendation; // singular, matches backend
-      
-      if (rec) {
-        setMessages(prev => [
-          ...prev,
-          { sender: "bot", text: "Here's your recommendation!! " },
-          { sender: "bot", text: `✨ Main item: ${rec.item || "N/A"}` },
-          { sender: "bot", text: `🤝 Pair with: ${(rec.pair_with || []).join(", ")}` },
-          { sender: "bot", text: `🎨 Colors: ${(rec.colors || []).join(", ")}` },
-          { sender: "bot", text: `📝 Notes: ${rec.notes || ""}` }
-        ]);
-        if (rec.image_examples?.length > 0) {
-          setMessages(prev => [...prev, { sender: "bot", image: rec.image_examples[0] }]);
-        }
-        if (rec.pinterest_search_url) {
-          setMessages(prev => [
-            ...prev,
-            {
-              sender: "bot",
-              text: "🔍 See more ideas on Pinterest",
-              link: rec.pinterest_search_url
-            }
-          ]);
-        }
 
-      }
-      if(res.data.follow_up){
-        setMessages(prev => [...prev, { sender: "bot", text: res.data.follow_up }]);
-      }
-      else{
-        // Always show bot reply
-        setMessages(prev => [...prev, { sender: "bot", text: res.data.reply }]);
+
+      const { reply, recommendation, basic_idea, follow_up } = res.data;
+
+      if (basic_idea) setBasicIdea(basic_idea);
+
+      // ✅ Hold recommendation until user confirms
+      if (recommendation) setPendingRec(recommendation);
+
+      // Always show bot's conversational reply
+      setMessages(prev => [...prev, { sender: "bot", text: reply }]);
+
+      if (follow_up) {
+        setMessages(prev => [...prev, { sender: "bot", text: follow_up }]);
       }
     } catch {
       setMessages(prev => [
@@ -93,11 +86,46 @@ export default function App() {
       ]);
     }
 
-
     setInput("");
     setImage(null);
     fileInputRef.current.value = null;
   };
+
+  // 👇 Reveal recommendation if user says yes
+  useEffect(() => {
+    if (!pendingRec) return;
+
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg?.sender === "user") {
+        const rec = pendingRec;
+        const styledText = `
+          Here’s how I’d style your **${rec.item}**:
+
+- Start with the **${rec.item}** as your base.  
+- Pair it with **${rec.pair_with.join(", ")}** to build the look.  
+- For footwear, I’d recommend **${rec.footwear || "a versatile option"}**.  
+- Accessorize with **${(rec.accessories || []).join(", ") || "minimal pieces"}**.  
+- For hairstyle, go with **${rec.hairstyle || "something sleek and modern"}**.  
+
+📝 ${rec.notes || ""}
+            `;
+        setMessages(prev => [
+          ...prev,
+          { sender: "bot", text: "✨ Here’s your full recommendation:" },
+          { sender: "bot", text: styledText,isMarkdown: true }
+        ]);
+        if (rec.image_examples?.length > 0) {
+          setMessages(prev => [...prev, { sender: "bot", image: rec.image_examples[0] }]);
+        }
+        if (rec.pinterest_search_url) {
+          setMessages(prev => [
+            ...prev,
+            { sender: "bot", text: "🔍 See more ideas on Pinterest", link: rec.pinterest_search_url }
+          ]);
+        }
+        setPendingRec(null); // clear once shown
+    }
+  }, [messages, pendingRec]);
 
   const handleKeyPress = e => {
     if (e.key === "Enter") {
@@ -124,29 +152,28 @@ export default function App() {
               style={{
                 ...styles.message,
                 alignSelf: msg.sender === "user" ? "flex-end" : "flex-start",
-                backgroundColor:
-                  msg.sender === "user" ? "#d1e7ff" : "#f5f5f5",
+                backgroundColor: msg.sender === "user" ? "#d1e7ff" : "#f5f5f5",
                 borderBottomLeftRadius: msg.sender === "user" ? "12px" : "4px",
                 borderBottomRightRadius: msg.sender === "user" ? "4px" : "12px"
               }}
             >
               {msg.text && !msg.link && (
-              <ReactMarkdown
-                components={{
-                  strong: ({node, ...props}) => (
-                    <strong style={{ color: "#d32f2f" }} {...props} />
-                  ),
-                  h2: ({node, ...props}) => (
-                    <h2 style={{ marginTop: "10px", color: "#1976d2" }} {...props} />
-                  ),
-                  li: ({node, ...props}) => (
-                    <li style={{ marginBottom: "4px" }} {...props} />
-                  )
-                }}
-              >
-                {msg.text}
-              </ReactMarkdown>
-            )}
+                <ReactMarkdown
+                  components={{
+                    strong: ({ node, ...props }) => (
+                      <strong style={{ color: "#d32f2f" }} {...props} />
+                    ),
+                    h2: ({ node, ...props }) => (
+                      <h2 style={{ marginTop: "10px", color: "#1976d2" }} {...props} />
+                    ),
+                    li: ({ node, ...props }) => (
+                      <li style={{ marginBottom: "4px" }} {...props} />
+                    )
+                  }}
+                >
+                  {msg.text}
+                </ReactMarkdown>
+              )}
 
               {msg.image && (
                 <img
@@ -175,6 +202,9 @@ export default function App() {
           ))}
           <div ref={chatEndRef} />
         </div>
+
+        {/* ✅ Show basic idea separately */}
+        {basicIdea && <BasicIdeaCard idea={basicIdea} />}
 
         {/* Lightbox */}
         {lightboxImages.length > 0 && (
@@ -274,7 +304,7 @@ const styles = {
   },
   chatWrapper: {
     width: "100%",
-    maxWidth: "600px",
+    maxWidth: "75%",
     height: "90vh",
     display: "flex",
     flexDirection: "column",
@@ -367,6 +397,14 @@ const styles = {
   sendButtonHover: {
     backgroundColor: "#1e88e5",
     transform: "scale(1.05)"
+  },
+  basicIdeaCard: {
+    backgroundColor: "#f9f9ff",
+    border: "1px solid #d1e0ff",
+    borderRadius: "12px",
+    padding: "12px 16px",
+    margin: "10px 15px",
+    boxShadow: "0 2px 8px rgba(0,0,0,0.05)"
   },
   lightbox: {
     position: "fixed",

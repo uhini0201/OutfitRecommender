@@ -18,42 +18,30 @@ Your tasks in every response:
    - query
    - occasion
    - theme
-   - gender
-   - body_type
-   - skin_color
-   - hair_color
-   - hair_style
    - colors_list
+   - basic_idea
 3. Always use the 'Current collected info' as your starting point, and preserve any previously known values even if not mentioned again.
 4. Infer details from context or uploaded image description whenever possible.
 5. If you're not certain about a detail, politely ask for it in your reply.
-6. Never re-ask for something already filled.
-7. If most fields are already filled (7 or more), focus on confirming missing details instead of asking many questions.
-8. Do not recommend an outfit unless explicitly told to by the user or all details are filled.
-9. Always output in this format:
+6. But ALWAYS provide at least one simple "basic idea" suggestion for styling based on what is already known.
+7. If at least a query and occasion are provided, suggest a basic outfit idea 
+   (main item + 2–3 complements, colors, and a short note). 
+   Expand later with footwear, accessories, and hairstyle when more details are filled.
+
+8. Output must look like:
 
 <natural reply to the user>
 [JSON]
 {
-  "query": "<fill from current collected info or new inference>",
-  "occasion": "<fill from current collected info or new inference>",
-  "theme": "<fill from current collected info or new inference>",
-  "gender": "<fill from current collected info or new inference>",
-  "body_type": "<fill from current collected info or new inference>",
-  "skin_color": "<fill from current collected info or new inference>",
-  "hair_color": "<fill from current collected info or new inference>",
-  "hair_style": "<fill from current collected info or new inference>",
-  "colors_list": <fill from current collected info or new inference>
+  "query": "...",
+  "occasion": "...",
+  "theme": "...",
+  "colors_list": [...],
+  "basic_idea": "short casual suggestion for how this item could be styled"
 }
 [/JSON]
-
-Rules:
-- Always include all 9 fields in the JSON.
-- If a value is unknown, keep the last known value from 'Current collected info'.
-- Only use null if the field has never been filled.
-- Never replace an already known value with a placeholder like "❓", "unknown", or "null".
-- Only change a value if you are certain.
 """
+
 
 
 def continue_chat(conversation, parsed_image=None, current_info=None):

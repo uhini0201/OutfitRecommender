@@ -5,3 +5,6 @@ backend/db.sqlite3
 outfit_api/__pycache__/*
 backend/recommender/__pycache__/*
 backend/recommender/__pycache__/*
+backend/.venv/
+frontend/.env
+backend/outfit_api/__pycache__/*

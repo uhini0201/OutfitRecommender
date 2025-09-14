@@ -3,6 +3,8 @@ import ReactMarkdown from "react-markdown";
 import axios from "axios";
 import "./App.css"; // Keep for global styling like scrollbars
 
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL
+
 export default function App() {
   const [messages, setMessages] = useState([
     { sender: "bot", text: "👋 How can I help you with your outfit today?" }
@@ -28,7 +30,7 @@ export default function App() {
 
   useEffect(() => {
     axios
-      .post("http://127.0.0.1:8000/api/reset_session/", {}, { withCredentials: true })
+      .post(`${BACKEND_URL}/api/reset_session/`, {}, { withCredentials: true })
       .then(res => console.log("Session reset:", res.data))
       .catch(err => console.error(err));
   }, []);
@@ -60,7 +62,7 @@ export default function App() {
 
     try {
       const res = await axios.post(
-        "http://127.0.0.1:8000/api/chat_recommend/",
+        `${BACKEND_URL}/api/chat_recommend/`,
         formData,
         { headers: { "Content-Type": "multipart/form-data" }, withCredentials: true }
       );

@@ -8,3 +8,12 @@ backend/recommender/__pycache__/*
 backend/.venv/
 frontend/.env
 backend/outfit_api/__pycache__/*
+.vscode/*
+
+
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.pyo
